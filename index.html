@@ -118,16 +118,20 @@ progress{width:100%;height:14px}.note{color:#999;font-size:12px;line-height:1.5}
 <div class="row"><label><input type="checkbox" id="wm" checked> Watermark ER CUT</label></div></section>
 
 <section class="panel" id="p-export"><h3>⬇️ Export</h3>
+<div class="row"><label>Kualitas gambar</label><select id="quality" style="width:auto">
+<option value="720">720p HD</option><option value="1080" selected>1080p Full HD</option>
+<option value="1440">2K QHD</option><option value="2160">4K Ultra HD</option></select>
+<span class="val" id="qInfo"></span></div>
 <p class="note" id="expInfo"></p><progress id="expProg" value="0" max="100" style="display:none"></progress>
 <div class="row"><button class="btn primary" id="expBtn" onclick="exportVideo()">Export video</button>
 <button class="btn" id="expCancel" onclick="cancelExport()" style="display:none">Batal</button></div>
 <div id="expOut"></div>
-<p class="note">Export berjalan real-time selama durasi video. Format MP4 bila browser mendukung, selain itu WebM. Jangan tutup halaman saat export.</p></section>
+<p class="note">Kualitas sampai 4K (3840×2160 / 2160×3840 sesuai rasio) dengan bitrate tinggi. 4K berat di HP dan file besar; hasil setajam video sumber. Export berjalan real-time selama durasi video. Format MP4 bila browser mendukung, selain itu WebM. Jangan tutup halaman saat export.</p></section>
 </main>
 <script>
 const $=id=>document.getElementById(id), cv=$('cv'), ctx=cv.getContext('2d');
 let clips=[],sel=-1,texts=[],selText=-1,overlays=[],selOv=-1,playing=false,curIdx=0,imgStart=0,imgElapsed=0,globalT=0,exporting=false;
-let ratio='9:16',bgMode='fill',musicEl=null,voiceEl=null,uid=1;
+let ratio='9:16',quality='1080',bgMode='fill',musicEl=null,voiceEl=null,uid=1;
 const FILTERS={Normal:'',Cerah:'brightness(1.15) saturate(1.2)',Hangat:'sepia(.35) saturate(1.2)',Dingin:'hue-rotate(15deg) saturate(1.1) brightness(1.05)','Hitam Putih':'grayscale(1)',Vintage:'sepia(.6) contrast(.9) brightness(1.05)',Film:'contrast(1.2) saturate(.85)',Vivid:'saturate(1.7) contrast(1.1)'};
 const EFFECTS=['vignette','grain','glow','goyang','scan'];
 const TABS=[['klip','🎞️ Klip'],['teks','🔤 Teks'],['stiker','😀 Stiker'],['filter','🎨 Filter'],['efek','✨ Efek'],['audio','🎵 Audio'],['rasio','📐 Rasio'],['export','⬇️ Export']];
@@ -146,7 +150,7 @@ v.onloadedmetadata=()=>{clips.push(newClip('video',f.name,url,v,v.duration));sel
 else{const im=new Image();im.onload=()=>{clips.push(newClip('image',f.name,url,im,3));sel=clips.length-1;syncAll()};im.src=url;}});e.target.value='';};
 function renderTimeline(){$('timeline').innerHTML=clips.map((c,i)=>`<div class="clip ${i===sel?'sel':''}" style="width:${Math.max(86,clipDur(c)*22)}px" onclick="selectClip(${i})"><span class="n">${i+1}</span><b>${c.type==='video'?'🎬':'🖼'} ${c.name}</b><span>${fmt(clipDur(c))} • ${c.speed}x</span></div>`).join('')||'<span class="note">Timeline kosong</span>';
 $('empty').style.display=clips.length?'none':'block';$('seek').max=total()||0;
-$('expInfo').textContent=clips.length?`${clips.length} klip • durasi ${fmt(total())} • rasio ${ratio}`:'Tambahkan klip dulu.';}
+$('expInfo').textContent=clips.length?`${clips.length} klip • durasi ${fmt(total())} • rasio ${ratio} • ${cv.width}×${cv.height}`:'Tambahkan klip dulu.';}
 function selectClip(i){sel=i;syncClipPanel();renderTimeline();seekTo(clipStart(i));}
 const clipStart=i=>clips.slice(0,i).reduce((a,c)=>a+clipDur(c),0);
 function syncClipPanel(){const c=clips[sel];if(!c){$('clipInfo').textContent='Belum ada klip dipilih.';return}
@@ -208,9 +212,17 @@ function renderOverlays(){$('overlays').innerHTML=overlays.map((o,i)=>`<div clas
 for(const[id,key]of[['ovSize','size'],['ovOp','op'],['ovX','x'],['ovY','y']])$(id).oninput=e=>{if(overlays[selOv])overlays[selOv][key]=+e.target.value};
 // rasio & background
 const RATIOS={'9:16':[720,1280],'16:9':[1280,720],'1:1':[960,960],'4:5':[864,1080]};
+const SIZES={'9:16':{'720':[720,1280],'1080':[1080,1920],'1440':[1440,2560],'2160':[2160,3840]},
+'16:9':{'720':[1280,720],'1080':[1920,1080],'1440':[2560,1440],'2160':[3840,2160]},
+'1:1':{'720':[720,720],'1080':[1080,1080],'1440':[1440,1440],'2160':[2160,2160]},
+'4:5':{'720':[864,1080],'1080':[1080,1350],'1440':[1440,1800],'2160':[2160,2700]}};
+const BITRATE={'720':8000000,'1080':16000000,'1440':32000000,'2160':60000000};
+function applySize(){[cv.width,cv.height]=SIZES[ratio][quality];
+$('qInfo').textContent=cv.width+'×'+cv.height+' • '+Math.round(BITRATE[quality]/1e6)+' Mbps';renderTimeline()}
 $('ratios').innerHTML=Object.keys(RATIOS).map(r=>`<button class="chip ${r===ratio?'on':''}" data-r="${r}" onclick="setRatio('${r}')">${r}</button>`).join('');
-function setRatio(r){ratio=r;[cv.width,cv.height]=RATIOS[r];
-document.querySelectorAll('#ratios .chip').forEach(b=>b.classList.toggle('on',b.dataset.r===r));renderTimeline()}
+function setRatio(r){ratio=r;
+document.querySelectorAll('#ratios .chip').forEach(b=>b.classList.toggle('on',b.dataset.r===r));applySize()}
+$('quality').onchange=e=>{quality=e.target.value;applySize()};
 $('bgMode').onchange=e=>bgMode=e.target.value;
 // audio
 $('musicIn').onchange=e=>{const f=e.target.files[0];if(!f)return;musicEl=new Audio(URL.createObjectURL(f));musicEl.loop=true;$('musicName').textContent=f.name};
@@ -251,7 +263,7 @@ const c=clips[curIdx];if(c&&c.type==='video'){playing?c.el.play().catch(()=>{}):
 if(c&&c.type==='image')imgStart=performance.now()-imgElapsed*1000;syncAudio();}
 function stopPlay(){playing=false;$('playBtn').textContent='▶';clips.forEach(c=>{if(c.type==='video')c.el.pause()});syncAudio()}
 // gambar
-function filterStr(c){const a=c.adj;return `${FILTERS[c.filter]||''} brightness(${a.bri}) contrast(${a.con}) saturate(${a.sat}) sepia(${a.warm*0.6}) blur(${a.blur}px)`}
+function filterStr(c){const a=c.adj;return `${FILTERS[c.filter]||''} brightness(${a.bri}) contrast(${a.con}) saturate(${a.sat}) sepia(${a.warm*0.6}) blur(${a.blur*cv.width/720}px)`}
 function drawMedia(c,prog,alpha=1,dx=0,scaleMul=1){const el=c.el,W=cv.width,H=cv.height;
 const mw=el.videoWidth||el.naturalWidth,mh=el.videoHeight||el.naturalHeight;if(!mw)return;
 ctx.save();ctx.globalAlpha=alpha;ctx.filter=filterStr(c);
@@ -314,9 +326,9 @@ ctx.fillStyle=t.bg;ctx.globalAlpha=alpha*0.55;
 ctx.beginPath();ctx.roundRect(W*t.x/100-w/2-12,y0+i*lh-size*0.62,w+24,size*1.24,12);ctx.fill();
 ctx.globalAlpha=alpha;ctx.fillStyle=t.color;ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=6;
 ctx.fillText(ln,W*t.x/100,y0+i*lh)});ctx.restore()}
-if($('wm').checked&&clips.length){ctx.save();ctx.font='700 26px system-ui';ctx.textAlign='right';
+if($('wm').checked&&clips.length){ctx.save();ctx.font=`700 ${26*cv.width/720}px system-ui`;ctx.textAlign='right';
 ctx.fillStyle='rgba(255,255,255,.75)';ctx.shadowColor='rgba(0,0,0,.8)';ctx.shadowBlur=5;
-ctx.fillText('ER CUT',W-18,H-22);ctx.restore()}
+ctx.fillText('ER CUT',W-18*W/720,H-22*W/720);ctx.restore()}
 $('time').textContent=fmt(globalT)+' / '+fmt(total());
 if(document.activeElement!==$('seek'))$('seek').value=globalT;
 if(exporting)$('expProg').value=total()?globalT/total()*100:0;}
@@ -338,11 +350,11 @@ if(!window.MediaRecorder||!cv.captureStream)return alert('Browser ini belum mend
 exportMime=pickMime();if(!exportMime)return alert('Format export tidak didukung browser ini.');
 $('expOut').innerHTML='';$('expProg').style.display='block';$('expProg').value=0;
 $('expBtn').disabled=true;$('expCancel').style.display='inline-block';
-const vs=cv.captureStream(30);let stream=vs;
+applySize();const vs=cv.captureStream(30);let stream=vs;
 try{const as=buildAudioStream();await audioCtx.resume();
 stream=new MediaStream([...vs.getVideoTracks(),...as.getAudioTracks()]);
 if(monitorGain)monitorGain.gain.value=0;}catch(e){}
-chunks=[];recorder=new MediaRecorder(stream,{mimeType:exportMime,videoBitsPerSecond:8000000});
+chunks=[];recorder=new MediaRecorder(stream,{mimeType:exportMime,videoBitsPerSecond:BITRATE[quality],audioBitsPerSecond:192000});
 recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
 recorder.onstop=showExport;exporting=true;seekTo(0);
 await new Promise(r=>setTimeout(r,350));recorder.start(250);
@@ -357,5 +369,5 @@ const ext=exportMime.includes('mp4')?'mp4':'webm';
 const url=URL.createObjectURL(new Blob(chunks,{type:exportMime}));
 $('expOut').innerHTML=`<p>✅ Selesai (${ext.toUpperCase()})</p><video src="${url}" controls playsinline style="width:100%;border-radius:12px"></video>
 <p><a class="btn primary" href="${url}" download="er-cut-${Date.now()}.${ext}">⬇️ Download video</a></p>`;}
-renderTimeline();renderLayers();draw();
+applySize();renderLayers();draw();
 </script></body></html>
