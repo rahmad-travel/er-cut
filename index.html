@@ -1613,4 +1613,284 @@ renderTimeline=function(){_rt7();
 setIcon();
 })();
 </script>
+<style>
+/* ===== v8: teks bisa disentuh (timeline oranye + preview) ===== */
+.subBlock{padding:0 27px;touch-action:none!important;min-width:58px}
+.subBlock .subLabel{overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.subBlock .subHandle{position:absolute;top:0;bottom:0;width:25px;z-index:3;
+ display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.38);
+ color:#7a3b00;font-weight:900;font-size:17px;touch-action:none!important;cursor:ew-resize}
+.subBlock .subHandle.l{left:0;border-radius:5px 0 0 5px}
+.subBlock .subHandle.r{right:0;border-radius:0 5px 5px 0}
+.subBlock.sel{outline:2.5px solid #fff;outline-offset:-2.5px;box-shadow:0 0 0 2px rgba(0,213,232,.65);z-index:5}
+#subTimeBadge{position:absolute;right:8px;bottom:6px;z-index:30;display:none;
+ background:rgba(0,0,0,.78);color:#ffb03a;font-weight:800;font-size:12px;
+ padding:4px 10px;border-radius:99px;pointer-events:none}
+#textSelBox{position:absolute;border:2px solid #00d5e8;border-radius:7px;z-index:8;
+ pointer-events:none;display:none;box-shadow:0 0 0 1px rgba(0,0,0,.45),0 0 14px rgba(0,213,232,.35)}
+#textSelBox i{position:absolute;width:15px;height:15px;background:#fff;
+ border:2.5px solid #00d5e8;border-radius:50%;box-sizing:border-box}
+#textSelBox i:nth-child(1){left:-8px;top:-8px}
+#textSelBox i:nth-child(2){right:-8px;top:-8px}
+#textSelBox i:nth-child(3){left:-8px;bottom:-8px}
+#textSelBox i:nth-child(4){right:-8px;bottom:-8px}
+#textSizeBadge{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+ background:rgba(0,0,0,.68);color:#ffb03a;font-weight:800;font-size:13px;
+ padding:5px 12px;border-radius:99px;z-index:10;display:none;pointer-events:none}
+.stage{touch-action:none}
+</style>
+<script>
+// ===== v8: bug teks tidak bisa disentuh (screenshot 18.30) =====
+// Sebab: blok oranye timeline hanya bisa digeser utuh (tanpa handle ujung),
+// dan sentuhan preview selalu menggeser klip karena teks hanya digambar di
+// canvas tanpa hit-test. Perbaikan:
+// 1) blok oranye: handle ‹ › di kedua ujung untuk trim/perpanjang durasi,
+//    badan blok digeser untuk pindah waktu, ketuk membuka panel edit teks;
+//    gestur ditangkap di fase capture agar tidak direbut scrub timeline.
+// 2) teks di preview: hit-test batas teks -> drag 1 jari pindah posisi,
+//    cubit 2 jari ubah ukuran (+geser), ketuk membuka edit, bingkai cyan
+//    penanda teks terpilih. Teks baru mulai di playhead, durasi 3 detik.
+(function(){
+const clamp8=(v,a,b)=>Math.min(b,Math.max(a,v));
+const stage=document.querySelector('.stage'),view=$('tlView');
+if(!stage||!view)return;
+if($('tSize'))$('tSize').max=220;
+const hint=$('tlHint');
+if(hint)hint.textContent='Geser timeline scrub • blok oranye: geser / tarik ujung ‹ › perpanjang • teks di video: sentuh geser, cubit ukuran, ketuk edit';
+
+// teks baru: mulai di playhead, durasi 3 detik (bukan selalu tampil)
+const _addText8=addText;
+addText=function(txt,size){
+  const before=texts.length;_addText8(txt,size);
+  if(texts.length>before){
+    const t=texts[texts.length-1],T=total();
+    t.start=clamp8(globalT||0,0,Math.max(0,T-0.3));
+    t.end=T?Math.min(T,t.start+3):t.start+3;
+    if(t.end-t.start<0.3)t.end=t.start+0.3;
+    syncTextPanel();renderTimeline();
+  }
+};
+
+function openTextEdit(i){
+  const t=texts[i];if(!t)return;
+  selText=i;
+  if(t.end>0&&(globalT<t.start||globalT>t.end))seekTo(clamp8(t.start+0.01,0,total()||0));
+  renderLayers();syncTextPanel();showPanel('teks');
+  setTimeout(()=>{const inp=$('textIn');
+    if(inp){inp.focus();if(inp.select)inp.select()}},70);
+}
+
+// ---------- handle ujung blok oranye ----------
+function decorateSubs(){
+  document.querySelectorAll('.subBlock').forEach(el=>{
+    if(el.querySelector('.subHandle'))return;
+    const label=document.createElement('span');
+    label.className='subLabel';label.textContent=el.textContent;
+    const l=document.createElement('span');
+    l.className='subHandle l';l.dataset.subHandle='l';l.textContent='‹';
+    const r=document.createElement('span');
+    r.className='subHandle r';r.dataset.subHandle='r';r.textContent='›';
+    el.textContent='';el.appendChild(l);el.appendChild(label);el.appendChild(r);
+  });
+}
+const tlContent=$('tlContent');
+if(tlContent)new MutationObserver(()=>decorateSubs())
+  .observe(tlContent,{childList:true,subtree:true});
+const _rt8=renderTimeline;
+renderTimeline=function(){_rt8();decorateSubs();updateTextBox()};
+const _rl8=renderLayers;
+renderLayers=function(){_rl8();if(clips.length)renderTimeline()};
+['tStart','tEnd'].forEach(id=>{const el=$(id);
+  if(el)el.addEventListener('change',()=>renderTimeline())});
+['tSize','tX','tY'].forEach(id=>{const el=$(id);
+  if(el)el.addEventListener('input',()=>updateTextBox())});
+
+// ---------- gestur blok oranye: geser + trim ujung + ketuk edit ----------
+const subBadge=document.createElement('div');subBadge.id='subTimeBadge';
+view.appendChild(subBadge);
+let tg=null;
+view.addEventListener('pointerdown',e=>{
+  const sub=e.target.closest&&e.target.closest('[data-sub]');
+  if(!sub)return;
+  const i=+sub.dataset.sub,t=texts[i];if(!t)return;
+  e.preventDefault();e.stopPropagation();
+  try{view.setPointerCapture(e.pointerId)}catch(_){}
+  selText=i;syncTextPanel();
+  if(!pg)pPtrs8.clear(); // buang sisa jari pinch sebelumnya
+  document.querySelectorAll('.subBlock').forEach(x=>
+    x.classList.toggle('sel',+x.dataset.sub===i));
+  const T=total()||0,start0=t.start||0;
+  const end0=t.end>0?t.end:Math.max(T,start0+1);
+  const rect=sub.getBoundingClientRect();
+  let pps=rect.width/Math.max(end0-start0,0.1);
+  const clipEl=view.querySelector('.tlClips .clip');
+  if(clipEl&&clips[+clipEl.dataset.i]){
+    const cd=clipDur(clips[+clipEl.dataset.i]);
+    if(cd>0)pps=clipEl.getBoundingClientRect().width/cd;
+  }
+  const handle=e.target.closest('[data-sub-handle]');
+  let mode='move';
+  if(handle)mode='trim-'+handle.dataset.subHandle;
+  else if(e.clientX-rect.left<27)mode='trim-l';
+  else if(rect.right-e.clientX<27)mode='trim-r';
+  tg={id:e.pointerId,i,el:sub,mode,x0:e.clientX,start0,end0,
+      pps:Math.max(pps,1),moved:false};
+  subBadge.textContent=fmt(t.start)+' → '+fmt(end0);
+  subBadge.style.display='block';
+},true);
+view.addEventListener('pointermove',e=>{
+  if(!tg||e.pointerId!==tg.id)return;
+  e.preventDefault();e.stopPropagation();
+  const t=texts[tg.i];if(!t)return;
+  const dx=e.clientX-tg.x0;
+  if(Math.abs(dx)>4)tg.moved=true;
+  if(!tg.moved)return;
+  const sec=dx/tg.pps,T=total()||0;
+  if(tg.mode==='move'){
+    const dur=tg.end0-tg.start0;
+    t.start=clamp8(tg.start0+sec,0,Math.max(0,T-dur));
+    t.end=t.start+dur;
+  }else if(tg.mode==='trim-l'){
+    t.end=tg.end0;
+    t.start=clamp8(tg.start0+sec,0,tg.end0-0.3);
+  }else{
+    t.start=tg.start0;
+    t.end=clamp8(tg.end0+sec,tg.start0+0.3,T>0?T:tg.end0+sec);
+  }
+  tg.el.style.left=(t.start*tg.pps)+'px';
+  tg.el.style.width=Math.max(58,(t.end-t.start)*tg.pps-2)+'px';
+  subBadge.textContent=fmt(t.start)+' → '+fmt(t.end);
+  syncTextPanel();
+},true);
+function endSubGest(e){
+  if(!tg||e.pointerId!==tg.id)return;
+  e.preventDefault();e.stopPropagation();
+  const g=tg;tg=null;subBadge.style.display='none';
+  if(!g.moved){openTextEdit(g.i);return}
+  renderTimeline();syncTextPanel();
+  const t=texts[g.i];
+  if(t)toast((g.mode==='move'?'Teks digeser: ':'Durasi teks: ')+
+    fmt(t.start)+' → '+fmt(t.end));
+}
+view.addEventListener('pointerup',endSubGest,true);
+view.addEventListener('pointercancel',endSubGest,true);
+
+// ---------- teks di preview: drag posisi, pinch ukuran, ketuk edit ----------
+const box=document.createElement('div');box.id='textSelBox';
+box.innerHTML='<i></i><i></i><i></i><i></i>';stage.appendChild(box);
+const sizeBadge=document.createElement('div');sizeBadge.id='textSizeBadge';
+stage.appendChild(sizeBadge);
+const textVisible=t=>!(t.end>0&&(globalT<t.start||globalT>t.end));
+function textBounds(t){
+  const W=cv.width,H=cv.height,size=t.size*(W/720);
+  ctx.save();ctx.font='800 '+size+'px system-ui,sans-serif';
+  const lines=wrapText(t.text||'',W*0.88);
+  const w=Math.max.apply(null,lines.map(ln=>ctx.measureText(ln).width).concat([10]))+24;
+  ctx.restore();
+  const lh=size*1.18,h=(lines.length-1)*lh+size*1.24;
+  return{x:W*t.x/100-w/2,y:H*t.y/100-h/2,w:w,h:h};
+}
+function updateTextBox(){
+  const t=texts[selText];
+  if(!t||!clips.length||!textVisible(t)||
+     $('editorScreen').style.display==='none'){box.style.display='none';return}
+  const r=cv.getBoundingClientRect(),sr=stage.getBoundingClientRect();
+  if(!r.width){box.style.display='none';return}
+  const b=textBounds(t);
+  box.style.display='block';
+  box.style.left=(r.left-sr.left+b.x/cv.width*r.width)+'px';
+  box.style.top=(r.top-sr.top+b.y/cv.height*r.height)+'px';
+  box.style.width=(b.w/cv.width*r.width)+'px';
+  box.style.height=(b.h/cv.height*r.height)+'px';
+}
+setInterval(updateTextBox,140);
+function hitText(cx,cy){
+  const r=cv.getBoundingClientRect();
+  if(cx<r.left||cx>r.right||cy<r.top||cy>r.bottom)return -1;
+  const px=(cx-r.left)/r.width*cv.width,py=(cy-r.top)/r.height*cv.height;
+  const pad=16/r.width*cv.width;
+  for(let i=texts.length-1;i>=0;i--){
+    const t=texts[i];if(!textVisible(t))continue;
+    const b=textBounds(t);
+    if(px>=b.x-pad&&px<=b.x+b.w+pad&&py>=b.y-pad&&py<=b.y+b.h+pad)return i;
+  }
+  return -1;
+}
+let pg=null,suppressClickUntil=0;
+const pPtrs8=new Map();
+stage.addEventListener('pointerdown',e=>{
+  if(!clips.length)return;
+  const i=pg?pg.i:hitText(e.clientX,e.clientY);
+  if(i<0)return;
+  e.preventDefault();e.stopPropagation();
+  try{stage.setPointerCapture(e.pointerId)}catch(_){}
+  selText=i;syncTextPanel();
+  if(!pg)pPtrs8.clear(); // buang sisa jari pinch sebelumnya
+  document.querySelectorAll('.subBlock').forEach(x=>
+    x.classList.toggle('sel',+x.dataset.sub===i));
+  pPtrs8.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const t=texts[i];
+  if(pPtrs8.size===2&&pg){
+    const v=[...pPtrs8.values()];
+    pg.mode='pinch';pg.moved=true;
+    pg.d0=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1;
+    pg.size0=t.size;pg.tx0=t.x;pg.ty0=t.y;
+    pg.cx0=(v[0].x+v[1].x)/2;pg.cy0=(v[0].y+v[1].y)/2;
+  }else if(pPtrs8.size===1){
+    pg={i:i,mode:'drag',id:e.pointerId,x0:e.clientX,y0:e.clientY,
+        tx0:t.x,ty0:t.y,moved:false};
+  }
+  updateTextBox();
+},true);
+stage.addEventListener('pointermove',e=>{
+  if(!pg||!pPtrs8.has(e.pointerId))return;
+  e.preventDefault();e.stopPropagation();
+  pPtrs8.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const t=texts[pg.i];if(!t)return;
+  const r=cv.getBoundingClientRect();
+  if(pg.mode==='pinch'&&pPtrs8.size>=2){
+    const v=[...pPtrs8.values()];
+    const d=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y)||1;
+    t.size=Math.round(clamp8(pg.size0*d/pg.d0,16,220));
+    t.x=clamp8(pg.tx0+((v[0].x+v[1].x)/2-pg.cx0)/r.width*100,0,100);
+    t.y=clamp8(pg.ty0+((v[0].y+v[1].y)/2-pg.cy0)/r.height*100,0,100);
+    sizeBadge.textContent='🔤 Ukuran '+t.size;
+    sizeBadge.style.display='block';
+  }else if(pg.mode==='drag'){
+    const dx=e.clientX-pg.x0,dy=e.clientY-pg.y0;
+    if(Math.abs(dx)>4||Math.abs(dy)>4)pg.moved=true;
+    if(!pg.moved)return;
+    t.x=clamp8(pg.tx0+dx/r.width*100,0,100);
+    t.y=clamp8(pg.ty0+dy/r.height*100,0,100);
+  }
+  syncTextPanel();updateTextBox();
+},true);
+function endTextGest(e){
+  if(!pg||!pPtrs8.has(e.pointerId))return;
+  e.preventDefault();e.stopPropagation();
+  pPtrs8.delete(e.pointerId);
+  suppressClickUntil=Date.now()+450;
+  if(pg.mode==='pinch'){
+    if(pPtrs8.size<2){
+      const t=texts[pg.i];pg=null;pPtrs8.clear();sizeBadge.style.display='none';
+      renderLayers();syncTextPanel();updateTextBox();
+      if(t)toast('Ukuran teks '+t.size);
+    }
+    return;
+  }
+  if(pPtrs8.size>0)return;
+  const g=pg;pg=null;
+  if(!g.moved){openTextEdit(g.i);return}
+  renderLayers();syncTextPanel();updateTextBox();
+  toast('Posisi teks dipindah');
+}
+stage.addEventListener('pointerup',endTextGest,true);
+stage.addEventListener('pointercancel',endTextGest,true);
+stage.addEventListener('click',e=>{
+  if(Date.now()<suppressClickUntil){e.preventDefault();e.stopPropagation()}
+},true);
+
+decorateSubs();updateTextBox();
+})();
+</script>
 </body></html>
