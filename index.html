@@ -1247,4 +1247,88 @@ document.querySelectorAll('#bottomMenu button').forEach(b=>{
 renderTL();
 })();
 </script>
+<style>
+/* ===== v5: layout fullscreen, satu menu bawah, panel sheet melayang ===== */
+html,body{height:100dvh}
+body.editor-on{overflow:hidden;position:fixed;inset:0;width:100%}
+#homeScreen{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#editorScreen{height:100dvh;max-width:none;margin:0;padding:0;overflow:hidden;flex-direction:column}
+.topbar{flex:0 0 auto;position:static;padding:calc(8px + env(safe-area-inset-top)) 10px 6px;gap:6px}
+.topbar .iconbtn{font-size:20px;padding:4px}
+.chipbtn{flex:0 0 auto;padding:8px 10px;font-size:13px;white-space:nowrap}
+.chipbtn select{width:auto!important;max-width:86px;padding:0!important;font-size:13px;appearance:none;-webkit-appearance:none}
+#exportTop{flex:0 0 auto;padding:9px 15px;font-size:15px}
+#editorScreen main{flex:1 1 auto;min-height:0;width:100%;max-width:none;margin:0;padding:0;display:flex;flex-direction:column}
+.stage{flex:1 1 auto;min-height:0;width:100%}
+.stage canvas{max-width:100%;max-height:100%;width:auto;height:auto}
+.controls{flex:0 0 auto;height:42px;padding:2px 14px;gap:12px}
+.controls #time{font-size:13px}
+.tlwrap{flex:0 0 auto}
+#tlView{height:140px;width:100%}
+#tlHint{padding:2px 8px 5px;font-size:10.5px}
+.tlClips .clip{min-width:0;max-width:none}
+#ctxMenu{position:static;flex:0 0 auto;max-width:none;margin:0;bottom:auto;padding:6px 4px calc(6px + env(safe-area-inset-bottom));scrollbar-width:none}
+#ctxMenu::-webkit-scrollbar{display:none}
+.bottommenu{position:static;flex:0 0 auto;max-width:none;margin:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom));scrollbar-width:none}
+.bottommenu::-webkit-scrollbar{display:none}
+#panelScrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:44}
+#panelScrim.on{display:block}
+.panel{position:fixed;left:0;right:0;bottom:0;z-index:45;margin:0 auto;max-width:680px;max-height:54dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;border-radius:20px 20px 0 0;background:#17171b;padding:14px 16px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px rgba(0,0,0,.6)}
+.panel .sheetClose{position:sticky;top:0;float:right;background:#2a2a30;color:#fff;border:0;width:32px;height:32px;border-radius:50%;font-size:16px;cursor:pointer;z-index:2}
+@media(max-width:430px){.chipbtn.er96{display:none}.topbar{gap:5px}#exportTop{padding:9px 13px}}
+</style>
+<div id="panelScrim"></div>
+<script>
+// ===== v5: satu menu bawah berganti konteks + panel sheet + fullscreen =====
+(function(){
+const ed=$('editorScreen'),ctx=$('ctxMenu'),bm=$('bottomMenu'),scrim=$('panelScrim');
+// menu kontekstual masuk ke dalam editor (bukan melayang di atas menu utama)
+ed.appendChild(ctx);
+// chip ER diberi class agar bisa disembunyikan di layar sempit
+document.querySelectorAll('.topbar .chipbtn').forEach(c=>{
+  if(c.textContent.includes('ER 96'))c.classList.add('er96')});
+// tombol tutup di tiap panel sheet
+document.querySelectorAll('.panel').forEach(p=>{
+  const b=document.createElement('button');b.className='sheetClose';b.textContent='✕';
+  b.setAttribute('aria-label','Tutup panel');b.onclick=()=>showPanel(null);
+  p.insertBefore(b,p.firstChild)});
+function closePanels(){
+  document.querySelectorAll('.panel').forEach(e=>e.classList.remove('on'));
+  scrim.classList.remove('on');
+  document.querySelectorAll('#bottomMenu button').forEach(b=>b.classList.remove('on'));
+}
+scrim.onclick=closePanels;
+const _sp5=showPanel;
+showPanel=function(p){
+  if(!p){closePanels();return}
+  _sp5(p);scrim.classList.add('on');
+};
+// satu menu bawah: klip terpilih -> menu kontekstual menggantikan menu utama,
+// tombol "‹ Menu" di awal menu kontekstual untuk kembali
+function syncMenus(){
+  const on=ctx.classList.contains('on');
+  bm.style.display=on?'none':'flex';
+  if(on&&!ctx.querySelector('[data-back]')){
+    const b=document.createElement('button');b.dataset.back='1';
+    b.innerHTML='<span class="ic">‹</span>Menu';
+    b.onclick=()=>{sel=-1;closePanels();renderTimeline()};
+    ctx.insertBefore(b,ctx.firstChild);
+  }
+}
+new MutationObserver(syncMenus).observe(ctx,{attributes:true,attributeFilter:['class']});
+const _rt5=renderTimeline;
+renderTimeline=function(){_rt5();syncMenus()};
+const _oe5=openEditor;
+openEditor=function(p){
+  _oe5(null);
+  ed.style.display='flex';
+  document.body.classList.add('editor-on');
+  if(p&&p!=='klip')showPanel(p);else closePanels();
+  requestAnimationFrame(()=>renderTimeline());
+};
+const _gh5=goHome;
+goHome=function(){closePanels();document.body.classList.remove('editor-on');_gh5()};
+closePanels();syncMenus();
+})();
+</script>
 </body></html>
