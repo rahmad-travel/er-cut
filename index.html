@@ -1331,4 +1331,136 @@ goHome=function(){closePanels();document.body.classList.remove('editor-on');_gh5
 closePanels();syncMenus();
 })();
 </script>
+<style>
+/* ===== v6: preview iPhone Safari tidak hitam + canvas fit rasio + tombol + rapi ===== */
+#timeline{display:none!important} /* timeline lama v1-v3: sumber tombol + melayang kiri bawah */
+.stage{display:flex;align-items:center;justify-content:center;overflow:hidden}
+#cv{flex:0 0 auto;max-width:none;max-height:none;background:#000}
+#pvVideo{position:absolute;display:none;background:#000;pointer-events:none;z-index:3}
+#vidPool{position:absolute;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:0.01;pointer-events:none}
+#vidPool video{width:2px;height:2px}
+.tlClips .addclip{align-self:center}
+</style>
+<script>
+// ===== v6: render preview iPhone Safari =====
+// Sebab preview hitam: elemen video klip tidak menempel di DOM (Safari iOS
+// menggambar frame hitam ke canvas untuk video lepas) + ukuran canvas CSS
+// tidak eksplisit sehingga rasio/posisi meleset. Perbaikan:
+// 1) semua video klip ditempel ke #vidPool di dalam stage, playsInline,
+//    muted saat belum diputar pengguna, preload auto.
+// 2) canvas di-fit eksplisit (px) mengikuti rasio proyek, tengah area stage,
+//    dihitung ulang saat resize/rasio/kualitas berubah (ResizeObserver).
+// 3) fallback: bila canvas terdeteksi hitam padahal video siap, tampilkan
+//    elemen video langsung (muted, playsInline) persis di rect canvas;
+//    audio tetap dari elemen klip. Canvas tetap digambar untuk export.
+(function(){
+const stage=document.querySelector('.stage');
+const pool=document.createElement('div');pool.id='vidPool';stage.appendChild(pool);
+const pv=document.createElement('video');
+pv.id='pvVideo';pv.muted=true;pv.playsInline=true;pv.preload='auto';
+pv.setAttribute('playsinline','');pv.setAttribute('webkit-playsinline','');
+stage.appendChild(pv);
+let pvOn=false,pvSrc='',blackFrames=0,lastCheckClip=-1;
+
+function prepVideo(el){
+  el.playsInline=true;el.setAttribute('playsinline','');
+  el.setAttribute('webkit-playsinline','');
+  if(!el.preload||el.preload==='none')el.preload='auto';
+  if(!document.contains(el))pool.appendChild(el);
+}
+function prepAll(){clips.forEach(c=>{if(c.type==='video')prepVideo(c.el)})}
+
+// --- canvas fit rasio proyek, tengah stage ---
+function fitCanvas(){
+  const sw=stage.clientWidth,sh=stage.clientHeight;
+  if(!sw||!sh)return;
+  const ar=cv.width/cv.height;
+  let w=sw,h=w/ar;
+  if(h>sh){h=sh;w=h*ar}
+  cv.style.width=Math.floor(w)+'px';
+  cv.style.height=Math.floor(h)+'px';
+  placePv();
+}
+function placePv(){
+  if(!pvOn)return;
+  const sr=stage.getBoundingClientRect(),cr=cv.getBoundingClientRect();
+  pv.style.left=(cr.left-sr.left)+'px';pv.style.top=(cr.top-sr.top)+'px';
+  pv.style.width=cr.width+'px';pv.style.height=cr.height+'px';
+  pv.style.objectFit=(bgMode==='fill')?'cover':'contain';
+}
+if(window.ResizeObserver)new ResizeObserver(()=>fitCanvas()).observe(stage);
+addEventListener('resize',fitCanvas);
+addEventListener('orientationchange',()=>setTimeout(fitCanvas,120));
+const _setRatio6=setRatio;
+setRatio=function(r){_setRatio6(r);fitCanvas()};
+const _applySize6=applySize;
+applySize=function(){_applySize6();fitCanvas()};
+
+// --- fallback elemen video bila canvas hitam ---
+function canvasBlack(){
+  try{
+    const w=cv.width,h=cv.height,s=24;
+    const d=ctx.getImageData(Math.floor(w/2-s/2),Math.floor(h/2-s/2),s,s).data;
+    let sum=0;for(let i=0;i<d.length;i+=16)sum+=d[i]+d[i+1]+d[i+2];
+    return sum<200;
+  }catch(e){return false}
+}
+function setPv(on,c){
+  pvOn=on;
+  pv.style.display=on?'block':'none';
+  if(on&&c){
+    if(pvSrc!==c.url){pvSrc=c.url;pv.src=c.url;pv.load()}
+    placePv();
+  }else{pv.pause()}
+}
+function syncPv(c){
+  if(!pvOn||!c)return;
+  if(pvSrc!==c.url){pvSrc=c.url;pv.src=c.url;pv.load()}
+  pv.playbackRate=c.speed;
+  if(Math.abs(pv.currentTime-c.el.currentTime)>0.35&&pv.readyState>=1){
+    try{pv.currentTime=c.el.currentTime}catch(e){}
+  }
+  if(playing&&pv.paused)pv.play().catch(()=>{});
+  if(!playing&&!pv.paused)pv.pause();
+  placePv();
+}
+
+// loop pendamping draw(): siapkan video, fit, deteksi hitam, sinkron fallback
+let tick=0;
+function loop6(){
+  requestAnimationFrame(loop6);
+  tick++;
+  if(tick%20===0)prepAll();
+  const c=clips[curIdx];
+  if(!c||c.type!=='video'){if(pvOn)setPv(false);blackFrames=0;return}
+  prepVideo(c.el);
+  if(curIdx!==lastCheckClip){lastCheckClip=curIdx;blackFrames=0}
+  if(tick%6===0&&c.el.readyState>=2&&c.el.videoWidth){
+    if(canvasBlack()){if(++blackFrames>=4&&!pvOn)setPv(true,c)}
+    else{blackFrames=0;if(pvOn)setPv(false)}
+  }
+  if(pvOn)syncPv(c);
+}
+requestAnimationFrame(loop6);
+
+// muted sampai pengguna menekan play (syarat autoplay iOS), lalu suara nyala
+const _togglePlay6=togglePlay;
+togglePlay=function(){
+  prepAll();
+  const c=clips[curIdx];
+  if(c&&c.type==='video'&&!playing){
+    c.el.muted=true;
+    _togglePlay6();
+    const p=c.el.play();
+    const unmute=()=>{c.el.muted=false;c.el.volume=c.vol};
+    if(p&&p.then)p.then(unmute).catch(()=>{});
+    else unmute();
+    return;
+  }
+  _togglePlay6();
+};
+prepAll();fitCanvas();
+setTimeout(fitCanvas,60);setTimeout(fitCanvas,350);
+})();
+</script>
 </body></html>

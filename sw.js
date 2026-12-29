@@ -1,4 +1,4 @@
-const CACHE="er-cut-v5";
+const CACHE="er-cut-v6";
 const ASET=["./","./index.html","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable-512.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE)
   .then(c=>Promise.allSettled(ASET.map(a=>c.add(a)))).then(()=>self.skipWaiting()))});
