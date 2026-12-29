@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ER CUT — Editor Video</title>
+<meta name="description" content="ER CUT editor video web: timeline, teks, filter, musik, export.">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0b10;color:#fff}
+header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#14141c;position:sticky;top:0;z-index:5}
+.logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#00e5ff,#7c4dff,#ff4081);display:grid;place-items:center;font-weight:900}
+header h1{font-size:19px;margin:0}header small{color:#aaa;display:block;font-weight:400}
+.sp{flex:1}.btn{background:#23232f;color:#fff;border:1px solid #333344;border-radius:10px;padding:9px 12px;font-weight:700;cursor:pointer}
+.btn.primary{background:linear-gradient(135deg,#00bcd4,#7c4dff);border:0}.btn:active{transform:scale(.97)}
+main{max-width:980px;margin:auto;padding:10px}
+.stage{background:#000;border-radius:16px;overflow:hidden;display:grid;place-items:center;min-height:300px;position:relative}
+canvas{max-width:100%;max-height:58vh;width:auto;height:auto;display:block;background:#111}
+.empty{position:absolute;text-align:center;color:#bbb;padding:20px;pointer-events:none}.empty b{font-size:20px;color:#fff}
+.controls{display:flex;align-items:center;gap:8px;padding:10px 2px}.controls input[type=range]{flex:1}
+#time{font-variant-numeric:tabular-nums;color:#ccc;font-size:13px;white-space:nowrap}
+.timeline{display:flex;gap:6px;overflow-x:auto;padding:10px 2px;min-height:74px}
+.clip{min-width:86px;max-width:150px;background:#263238;border:2px solid #37474f;border-radius:10px;padding:8px;font-size:11px;cursor:pointer;position:relative;flex:0 0 auto}
+.clip.sel{border-color:#00e5ff;background:#12343d}.clip b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clip span{color:#b0bec5}.clip .n{position:absolute;top:4px;right:6px;color:#80deea;font-weight:800}
+.tabs{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin-top:6px}
+.tabs button{background:#191922;color:#ccc;border:0;border-radius:10px;padding:10px 2px;font-size:11px;font-weight:700;cursor:pointer}
+.tabs button.on{background:#263238;color:#00e5ff}
+.panel{display:none;background:#15151f;border:1px solid #262633;border-radius:14px;padding:14px;margin-top:8px;max-height:46vh;overflow:auto}
+.panel.on{display:block}.panel h3{margin:4px 0 10px;font-size:15px}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+label{font-size:13px;color:#ccc}.val{color:#80deea;font-size:12px;min-width:38px}
+input[type=range]{accent-color:#00e5ff}input[type=text],textarea,select{background:#22222e;color:#fff;border:1px solid #38384a;border-radius:9px;padding:9px;width:100%}
+input[type=color]{width:44px;height:36px;border:0;background:none}
+.chip{background:#23232f;border:1px solid #38384a;color:#fff;border-radius:999px;padding:8px 12px;cursor:pointer;font-weight:600}
+.chip.on{background:#006064;border-color:#00e5ff}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}
+.sticker{font-size:30px;background:#22222e;border:0;border-radius:12px;padding:10px;cursor:pointer}
+.layer{display:flex;gap:6px;align-items:center;background:#1e1e29;border-radius:10px;padding:8px;margin:6px 0;font-size:13px}
+.layer.sel{outline:2px solid #00e5ff}.layer span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+progress{width:100%;height:14px}.note{color:#999;font-size:12px;line-height:1.5}
+.file{display:inline-block}.file input{display:none}
+@media(max-width:560px){.tabs{grid-template-columns:repeat(4,1fr)}canvas{max-height:52vh}}
+</style></head><body>
+<header><div class="logo">ER</div><h1>ER CUT<small>Editor video versi kita</small></h1><div class="sp"></div>
+<button class="btn primary" onclick="showPanel('export')">Export</button></header>
+<main>
+<div class="stage"><canvas id="cv" width="720" height="1280"></canvas>
+<div class="empty" id="empty"><b>🎬 Mulai proyek</b><br>Tambahkan video atau foto di tab Klip</div></div>
+<div class="controls"><button class="btn" id="playBtn" onclick="togglePlay()">▶</button>
+<input type="range" id="seek" min="0" max="0" step="0.01" value="0"><span id="time">0:00 / 0:00</span></div>
+<div class="timeline" id="timeline"></div>
+<nav class="tabs" id="tabs"></nav>
+
+<section class="panel" id="p-klip"><h3>🎞️ Klip & Timeline</h3>
+<div class="row"><label class="btn primary file">➕ Video/Foto<input type="file" id="mediaIn" accept="video/*,image/*" multiple></label>
+<button class="btn" onclick="splitClip()">✂️ Split di playhead</button>
+<button class="btn" onclick="dupClip()">⧉ Duplikat</button>
+<button class="btn" onclick="moveClip(-1)">◀ Geser</button><button class="btn" onclick="moveClip(1)">Geser ▶</button>
+<button class="btn" onclick="delClip()">🗑 Hapus</button></div>
+<div id="clipInfo" class="note">Belum ada klip dipilih.</div>
+<div class="row"><label>Mulai potong</label><input type="range" id="trimIn" min="0" max="10" step="0.1" value="0"><span class="val" id="trimInV"></span></div>
+<div class="row"><label>Akhir potong</label><input type="range" id="trimOut" min="0" max="10" step="0.1" value="10"><span class="val" id="trimOutV"></span></div>
+<div class="row"><label>Kecepatan</label><input type="range" id="speed" min="0.25" max="2" step="0.05" value="1"><span class="val" id="speedV">1x</span></div>
+<div class="row"><label>Volume klip</label><input type="range" id="clipVol" min="0" max="1" step="0.05" value="1"></div>
+<h3>Animasi & Transisi</h3>
+<div class="row"><label>Animasi masuk</label><select id="animIn" style="width:auto"><option value="none">Tidak ada</option><option value="fade">Fade</option><option value="zoom">Zoom</option><option value="up">Naik</option></select>
+<label>Keluar</label><select id="animOut" style="width:auto"><option value="none">Tidak ada</option><option value="fade">Fade</option><option value="zoom">Zoom</option><option value="down">Turun</option></select></div>
+<div class="row"><label>Transisi ke klip berikut</label><select id="trans" style="width:auto"><option value="none">Tidak ada</option><option value="fade">Fade / larut</option><option value="slide">Geser</option><option value="zoom">Zoom</option></select></div>
+<h3>Keyframe sederhana</h3>
+<div class="row"><label><input type="checkbox" id="kfOn"> Aktif (awal → akhir klip)</label></div>
+<div class="row"><label>Skala</label><input type="range" id="kfS1" min="0.5" max="2" step="0.05" value="1">→<input type="range" id="kfS2" min="0.5" max="2" step="0.05" value="1.2"></div>
+<div class="row"><label>Geser X</label><input type="range" id="kfX1" min="-300" max="300" value="0">→<input type="range" id="kfX2" min="-300" max="300" value="0"></div>
+<div class="row"><label>Geser Y</label><input type="range" id="kfY1" min="-300" max="300" value="0">→<input type="range" id="kfY2" min="-300" max="300" value="0"></div>
+<div class="row"><label>Opacity</label><input type="range" id="kfO1" min="0" max="1" step="0.05" value="1">→<input type="range" id="kfO2" min="0" max="1" step="0.05" value="1"></div>
+</section>
+
+<section class="panel" id="p-teks"><h3>🔤 Teks & Caption</h3>
+<div class="row"><input type="text" id="textIn" placeholder="Tulis teks…" style="flex:1"><button class="btn primary" onclick="addText()">Tambah</button></div>
+<div id="layers"></div>
+<div class="row"><label>Ukuran</label><input type="range" id="tSize" min="20" max="140" value="54"><label>Warna</label><input type="color" id="tColor" value="#ffffff"><label>Latar</label><input type="color" id="tBg" value="#000000"></div>
+<div class="row"><label>Posisi X</label><input type="range" id="tX" min="0" max="100" value="50"><label>Y</label><input type="range" id="tY" min="0" max="100" value="82"></div>
+<div class="row"><label>Mulai detik</label><input type="text" id="tStart" value="0" style="width:70px"><label>Selesai (0=selalu)</label><input type="text" id="tEnd" value="0" style="width:70px">
+<label>Animasi</label><select id="tAnim" style="width:auto"><option value="none">Tidak ada</option><option value="pop">Pop</option><option value="fade">Fade</option><option value="type">Mesin tik</option></select></div>
+<h3>Auto Caption (suara → teks)</h3>
+<div class="row"><button class="btn" id="capBtn" onclick="toggleCaption()">🎙 Mulai auto caption</button></div>
+<textarea id="capText" rows="3" placeholder="Hasil caption muncul di sini, bisa diedit…"></textarea>
+<div class="row"><button class="btn" onclick="captionToLayer()">Jadikan caption di video</button></div>
+<p class="note">Auto caption memakai pengenalan suara browser (paling baik di Chrome) dan butuh izin mikrofon.</p>
+</section>
+
+<section class="panel" id="p-stiker"><h3>😀 Stiker & Overlay</h3><div class="grid" id="stickers"></div>
+<h3>Overlay gambar/logo</h3>
+<div class="row"><label class="btn file">➕ Gambar overlay<input type="file" id="ovIn" accept="image/*"></label></div>
+<div id="overlays"></div>
+<div class="row"><label>Ukuran</label><input type="range" id="ovSize" min="5" max="80" value="25"><label>Opacity</label><input type="range" id="ovOp" min="0.1" max="1" step="0.05" value="1"></div>
+<div class="row"><label>Posisi X</label><input type="range" id="ovX" min="0" max="100" value="82"><label>Y</label><input type="range" id="ovY" min="0" max="100" value="12"></div>
+</section>
+
+<section class="panel" id="p-filter"><h3>🎨 Filter (klip terpilih)</h3><div class="row" id="filters"></div>
+<h3>Adjust</h3>
+<div class="row"><label>Cerah</label><input type="range" id="aBri" min="0.4" max="1.8" step="0.02" value="1"></div>
+<div class="row"><label>Kontras</label><input type="range" id="aCon" min="0.4" max="1.8" step="0.02" value="1"></div>
+<div class="row"><label>Warna</label><input type="range" id="aSat" min="0" max="2.2" step="0.02" value="1"></div>
+<div class="row"><label>Hangat</label><input type="range" id="aWarm" min="0" max="1" step="0.02" value="0"></div>
+<div class="row"><label>Blur</label><input type="range" id="aBlur" min="0" max="8" step="0.2" value="0"></div>
+<button class="btn" onclick="resetAdjust()">Reset adjust</button></section>
+
+<section class="panel" id="p-efek"><h3>✨ Efek (klip terpilih)</h3><div class="row" id="effects"></div>
+<p class="note">Efek bisa digabung: vignette, grain film, glow, goyang, garis scan.</p></section>
+
+<section class="panel" id="p-audio"><h3>🎵 Musik</h3>
+<div class="row"><label class="btn file">➕ File musik<input type="file" id="musicIn" accept="audio/*"></label><span id="musicName" class="note"></span></div>
+<div class="row"><label>Volume musik</label><input type="range" id="musicVol" min="0" max="1" step="0.05" value="0.5"></div>
+<h3>🎙 Voiceover</h3>
+<div class="row"><button class="btn" id="voBtn" onclick="toggleVO()">⏺ Rekam voiceover</button><span id="voName" class="note"></span></div>
+<div class="row"><label>Volume voiceover</label><input type="range" id="voVol" min="0" max="1" step="0.05" value="1"></div>
+<p class="note">Musik & voiceover ikut tercampur saat export.</p></section>
+
+<section class="panel" id="p-rasio"><h3>📐 Rasio & Background</h3><div class="row" id="ratios"></div>
+<div class="row"><label>Mode isi</label><select id="bgMode" style="width:auto"><option value="fill">Penuh (crop)</option><option value="fit">Utuh + latar</option><option value="blur">Utuh + latar blur</option></select>
+<label>Warna latar</label><input type="color" id="bgColor" value="#111111"></div>
+<div class="row"><label><input type="checkbox" id="wm" checked> Watermark ER CUT</label></div></section>
+
+<section class="panel" id="p-export"><h3>⬇️ Export</h3>
+<p class="note" id="expInfo"></p><progress id="expProg" value="0" max="100" style="display:none"></progress>
+<div class="row"><button class="btn primary" id="expBtn" onclick="exportVideo()">Export video</button>
+<button class="btn" id="expCancel" onclick="cancelExport()" style="display:none">Batal</button></div>
+<div id="expOut"></div>
+<p class="note">Export berjalan real-time selama durasi video. Format MP4 bila browser mendukung, selain itu WebM. Jangan tutup halaman saat export.</p></section>
+</main>
+<script>
+const $=id=>document.getElementById(id), cv=$('cv'), ctx=cv.getContext('2d');
+let clips=[],sel=-1,texts=[],selText=-1,overlays=[],selOv=-1,playing=false,curIdx=0,imgStart=0,imgElapsed=0,globalT=0,exporting=false;
+let ratio='9:16',bgMode='fill',musicEl=null,voiceEl=null,uid=1;
+const FILTERS={Normal:'',Cerah:'brightness(1.15) saturate(1.2)',Hangat:'sepia(.35) saturate(1.2)',Dingin:'hue-rotate(15deg) saturate(1.1) brightness(1.05)','Hitam Putih':'grayscale(1)',Vintage:'sepia(.6) contrast(.9) brightness(1.05)',Film:'contrast(1.2) saturate(.85)',Vivid:'saturate(1.7) contrast(1.1)'};
+const EFFECTS=['vignette','grain','glow','goyang','scan'];
+const TABS=[['klip','🎞️ Klip'],['teks','🔤 Teks'],['stiker','😀 Stiker'],['filter','🎨 Filter'],['efek','✨ Efek'],['audio','🎵 Audio'],['rasio','📐 Rasio'],['export','⬇️ Export']];
+$('tabs').innerHTML=TABS.map(t=>`<button data-p="${t[0]}" onclick="showPanel('${t[0]}')">${t[1]}</button>`).join('');
+function showPanel(p){document.querySelectorAll('.panel').forEach(e=>e.classList.toggle('on',e.id==='p-'+p));
+document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.p===p));}
+showPanel('klip');
+const fmt=s=>{s=Math.max(0,s||0);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
+const clipDur=c=>(c.out-c.in)/c.speed, total=()=>clips.reduce((a,c)=>a+clipDur(c),0);
+function newClip(type,name,url,el,dur){return{id:uid++,type,name,url,el,duration:dur,in:0,out:dur,speed:1,vol:1,filter:'Normal',
+adj:{bri:1,con:1,sat:1,warm:0,blur:0},animIn:'none',animOut:'none',trans:'none',effects:[],
+kf:{on:false,s1:1,s2:1.2,x1:0,x2:0,y1:0,y2:0,o1:1,o2:1}}}
+$('mediaIn').onchange=e=>{[...e.target.files].forEach(f=>{const url=URL.createObjectURL(f);
+if(f.type.startsWith('video')){const v=document.createElement('video');v.src=url;v.playsInline=true;v.preload='auto';
+v.onloadedmetadata=()=>{clips.push(newClip('video',f.name,url,v,v.duration));sel=clips.length-1;syncAll()};}
+else{const im=new Image();im.onload=()=>{clips.push(newClip('image',f.name,url,im,3));sel=clips.length-1;syncAll()};im.src=url;}});e.target.value='';};
+function renderTimeline(){$('timeline').innerHTML=clips.map((c,i)=>`<div class="clip ${i===sel?'sel':''}" style="width:${Math.max(86,clipDur(c)*22)}px" onclick="selectClip(${i})"><span class="n">${i+1}</span><b>${c.type==='video'?'🎬':'🖼'} ${c.name}</b><span>${fmt(clipDur(c))} • ${c.speed}x</span></div>`).join('')||'<span class="note">Timeline kosong</span>';
+$('empty').style.display=clips.length?'none':'block';$('seek').max=total()||0;
+$('expInfo').textContent=clips.length?`${clips.length} klip • durasi ${fmt(total())} • rasio ${ratio}`:'Tambahkan klip dulu.';}
+function selectClip(i){sel=i;syncClipPanel();renderTimeline();seekTo(clipStart(i));}
+const clipStart=i=>clips.slice(0,i).reduce((a,c)=>a+clipDur(c),0);
+function syncClipPanel(){const c=clips[sel];if(!c){$('clipInfo').textContent='Belum ada klip dipilih.';return}
+$('clipInfo').textContent=`Klip ${sel+1}: ${c.name} (${c.type==='video'?'video':'foto'}, asli ${fmt(c.duration)})`;
+for(const[id,v]of[['trimIn',c.in],['trimOut',c.out]]){$(id).max=c.duration;$(id).value=v}
+$('trimInV').textContent=fmt(c.in);$('trimOutV').textContent=fmt(c.out);
+$('speed').value=c.speed;$('speedV').textContent=c.speed+'x';$('clipVol').value=c.vol;
+$('animIn').value=c.animIn;$('animOut').value=c.animOut;$('trans').value=c.trans;
+$('kfOn').checked=c.kf.on;$('kfS1').value=c.kf.s1;$('kfS2').value=c.kf.s2;$('kfX1').value=c.kf.x1;$('kfX2').value=c.kf.x2;
+$('kfY1').value=c.kf.y1;$('kfY2').value=c.kf.y2;$('kfO1').value=c.kf.o1;$('kfO2').value=c.kf.o2;
+$('aBri').value=c.adj.bri;$('aCon').value=c.adj.con;$('aSat').value=c.adj.sat;$('aWarm').value=c.adj.warm;$('aBlur').value=c.adj.blur;
+document.querySelectorAll('#filters .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===c.filter));
+document.querySelectorAll('#effects .chip').forEach(b=>b.classList.toggle('on',c.effects.includes(b.dataset.e)));}
+function syncAll(){renderTimeline();syncClipPanel();}
+$('trimIn').oninput=e=>{const c=clips[sel];if(c){c.in=Math.min(+e.target.value,c.out-0.1);syncAll()}};
+$('trimOut').oninput=e=>{const c=clips[sel];if(c){c.out=Math.max(+e.target.value,c.in+0.1);syncAll()}};
+$('speed').oninput=e=>{const c=clips[sel];if(c){c.speed=+e.target.value;$('speedV').textContent=c.speed+'x';renderTimeline()}};
+$('clipVol').oninput=e=>{const c=clips[sel];if(c){c.vol=+e.target.value;if(c.type==='video')c.el.volume=c.vol}};
+for(const[id,key]of[['animIn','animIn'],['animOut','animOut'],['trans','trans']])$(id).onchange=e=>{if(clips[sel])clips[sel][key]=e.target.value};
+$('kfOn').onchange=e=>{if(clips[sel])clips[sel].kf.on=e.target.checked};
+for(const[id,key]of[['kfS1','s1'],['kfS2','s2'],['kfX1','x1'],['kfX2','x2'],['kfY1','y1'],['kfY2','y2'],['kfO1','o1'],['kfO2','o2']])
+$(id).oninput=e=>{if(clips[sel])clips[sel].kf[key]=+e.target.value};
+function splitClip(){const c=clips[sel];if(!c)return alert('Pilih klip dulu');
+const local=(globalT-clipStart(sel))*c.speed+c.in;
+if(local<=c.in+0.15||local>=c.out-0.15)return alert('Geser playhead ke tengah klip terpilih untuk split');
+let el2=c.el;
+if(c.type==='video'){el2=document.createElement('video');el2.src=c.url;el2.playsInline=true;el2.preload='auto'}
+const c2=JSON.parse(JSON.stringify({...c,el:undefined,effects:[...c.effects],adj:{...c.adj},kf:{...c.kf}}));
+c2.id=uid++;c2.el=el2;c2.in=local;c.out=local;clips.splice(sel+1,0,c2);syncAll();}
+function dupClip(){const c=clips[sel];if(!c)return;let el=c.el;
+if(c.type==='video'){el=document.createElement('video');el.src=c.url;el.playsInline=true}
+const c2={...c,id:uid++,el,effects:[...c.effects],adj:{...c.adj},kf:{...c.kf}};
+clips.splice(sel+1,0,c2);sel++;syncAll();}
+function delClip(){if(sel<0)return;clips.splice(sel,1);sel=Math.min(sel,clips.length-1);curIdx=0;syncAll();seekTo(0)}
+function moveClip(d){const j=sel+d;if(sel<0||j<0||j>=clips.length)return;[clips[sel],clips[j]]=[clips[j],clips[sel]];sel=j;syncAll()}
+// filter & efek
+$('filters').innerHTML=Object.keys(FILTERS).map(f=>`<button class="chip" data-f="${f}" onclick="setFilter('${f}')">${f}</button>`).join('');
+function setFilter(f){if(clips[sel]){clips[sel].filter=f;syncClipPanel()}}
+$('effects').innerHTML=EFFECTS.map(e=>`<button class="chip" data-e="${e}" onclick="toggleEffect('${e}')">${e}</button>`).join('');
+function toggleEffect(e){const c=clips[sel];if(!c)return;const i=c.effects.indexOf(e);i<0?c.effects.push(e):c.effects.splice(i,1);syncClipPanel()}
+for(const[id,key]of[['aBri','bri'],['aCon','con'],['aSat','sat'],['aWarm','warm'],['aBlur','blur']])
+$(id).oninput=e=>{if(clips[sel])clips[sel].adj[key]=+e.target.value};
+function resetAdjust(){const c=clips[sel];if(c){c.adj={bri:1,con:1,sat:1,warm:0,blur:0};syncClipPanel()}}
+// teks & stiker
+$('stickers').innerHTML=['😀','😂','😍','🔥','❤️','👍','⭐','🎉','😎','🥺','💯','✨','🚀','🎵','⚽','🌸'].map(s=>`<button class="sticker" onclick="addText('${s}',90)">${s}</button>`).join('');
+function addText(txt,size){const t=(txt||$('textIn').value).trim();if(!t)return;
+texts.push({id:uid++,text:t,x:50,y:size?45:82,size:size||54,color:'#ffffff',bg:'#000000',start:0,end:0,anim:'none'});
+selText=texts.length-1;$('textIn').value='';renderLayers();syncTextPanel();}
+function renderLayers(){$('layers').innerHTML=texts.map((t,i)=>`<div class="layer ${i===selText?'sel':''}" onclick="selText=${i};renderLayers();syncTextPanel()"><span>${t.text}</span><button class="btn" onclick="event.stopPropagation();texts.splice(${i},1);selText=-1;renderLayers()">🗑</button></div>`).join('')||'<span class="note">Belum ada teks</span>'}
+function syncTextPanel(){const t=texts[selText];if(!t)return;$('tSize').value=t.size;$('tColor').value=t.color;$('tBg').value=t.bg;
+$('tX').value=t.x;$('tY').value=t.y;$('tStart').value=t.start;$('tEnd').value=t.end;$('tAnim').value=t.anim;$('textIn').value=t.text}
+$('textIn').oninput=e=>{if(texts[selText]){texts[selText].text=e.target.value;renderLayers()}};
+for(const[id,key,num]of[['tSize','size',1],['tColor','color'],['tBg','bg'],['tX','x',1],['tY','y',1],['tStart','start',1],['tEnd','end',1],['tAnim','anim']])
+$(id).oninput=e=>{if(texts[selText])texts[selText][key]=num?+e.target.value:e.target.value};
+// overlay
+$('ovIn').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image();
+im.onload=()=>{overlays.push({id:uid++,el:im,name:f.name,x:82,y:12,size:25,op:1});selOv=overlays.length-1;renderOverlays()};im.src=URL.createObjectURL(f)};
+function renderOverlays(){$('overlays').innerHTML=overlays.map((o,i)=>`<div class="layer ${i===selOv?'sel':''}" onclick="selOv=${i};renderOverlays()"><span>🖼 ${o.name}</span><button class="btn" onclick="event.stopPropagation();overlays.splice(${i},1);selOv=-1;renderOverlays()">🗑</button></div>`).join('')}
+for(const[id,key]of[['ovSize','size'],['ovOp','op'],['ovX','x'],['ovY','y']])$(id).oninput=e=>{if(overlays[selOv])overlays[selOv][key]=+e.target.value};
+// rasio & background
+const RATIOS={'9:16':[720,1280],'16:9':[1280,720],'1:1':[960,960],'4:5':[864,1080]};
+$('ratios').innerHTML=Object.keys(RATIOS).map(r=>`<button class="chip ${r===ratio?'on':''}" data-r="${r}" onclick="setRatio('${r}')">${r}</button>`).join('');
+function setRatio(r){ratio=r;[cv.width,cv.height]=RATIOS[r];
+document.querySelectorAll('#ratios .chip').forEach(b=>b.classList.toggle('on',b.dataset.r===r));renderTimeline()}
+$('bgMode').onchange=e=>bgMode=e.target.value;
+// audio
+$('musicIn').onchange=e=>{const f=e.target.files[0];if(!f)return;musicEl=new Audio(URL.createObjectURL(f));musicEl.loop=true;$('musicName').textContent=f.name};
+let voRec=null,voChunks=[];
+async function toggleVO(){if(voRec){voRec.stop();return}
+try{const s=await navigator.mediaDevices.getUserMedia({audio:true});voChunks=[];voRec=new MediaRecorder(s);
+voRec.ondataavailable=e=>voChunks.push(e.data);
+voRec.onstop=()=>{s.getTracks().forEach(t=>t.stop());voiceEl=new Audio(URL.createObjectURL(new Blob(voChunks,{type:voRec.mimeType})));
+$('voName').textContent='Voiceover tersimpan ✓';$('voBtn').textContent='⏺ Rekam voiceover';voRec=null};
+voRec.start();$('voBtn').textContent='⏹ Berhenti rekam';}catch(e){alert('Izin mikrofon ditolak / tidak tersedia')}}
+// auto caption
+let recog=null;
+function toggleCaption(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR)return alert('Browser ini belum mendukung auto caption. Coba Chrome.');
+if(recog){recog.stop();recog=null;$('capBtn').textContent='🎙 Mulai auto caption';return}
+recog=new SR();recog.lang='id-ID';recog.continuous=true;recog.interimResults=true;
+recog.onresult=e=>{let fin='';for(const r of e.results)if(r.isFinal)fin+=r[0].transcript+' ';
+if(fin)$('capText').value=($('capText').value+' '+fin).trim()};
+recog.onend=()=>{if(recog)try{recog.start()}catch(e){}};
+recog.start();$('capBtn').textContent='⏹ Berhenti caption';}
+function captionToLayer(){const t=$('capText').value.trim();if(t)addText(t,42)}
+// playback
+function locate(t){let acc=0;for(let i=0;i<clips.length;i++){const d=clipDur(clips[i]);
+if(t<acc+d||i===clips.length-1)return{i,local:Math.min(Math.max(t-acc,0),d)};acc+=d}return{i:0,local:0}}
+function seekTo(t){globalT=Math.min(Math.max(t,0),total()||0);const{i,local}=locate(globalT);curIdx=i;const c=clips[i];
+clips.forEach((x,j)=>{if(x.type==='video'&&j!==i)x.el.pause()});
+if(c){if(c.type==='video'){c.el.currentTime=c.in+local*c.speed;c.el.playbackRate=c.speed;c.el.volume=c.vol;
+if(playing)c.el.play().catch(()=>{})}else{imgElapsed=local;imgStart=performance.now()}}
+syncAudio();$('seek').value=globalT;}
+$('seek').oninput=e=>seekTo(+e.target.value);
+function syncAudio(){if(musicEl){musicEl.volume=+$('musicVol').value;
+if(playing){if(musicEl.duration)musicEl.currentTime=globalT%musicEl.duration;musicEl.play().catch(()=>{})}else musicEl.pause()}
+if(voiceEl){voiceEl.volume=+$('voVol').value;
+if(playing){voiceEl.currentTime=Math.min(globalT,voiceEl.duration||0);voiceEl.play().catch(()=>{})}else voiceEl.pause()}}
+function togglePlay(){if(!clips.length)return alert('Tambahkan klip dulu');
+if(globalT>=total()-0.05)seekTo(0);playing=!playing;$('playBtn').textContent=playing?'⏸':'▶';
+const c=clips[curIdx];if(c&&c.type==='video'){playing?c.el.play().catch(()=>{}):c.el.pause()}
+if(c&&c.type==='image')imgStart=performance.now()-imgElapsed*1000;syncAudio();}
+function stopPlay(){playing=false;$('playBtn').textContent='▶';clips.forEach(c=>{if(c.type==='video')c.el.pause()});syncAudio()}
+// gambar
+function filterStr(c){const a=c.adj;return `${FILTERS[c.filter]||''} brightness(${a.bri}) contrast(${a.con}) saturate(${a.sat}) sepia(${a.warm*0.6}) blur(${a.blur}px)`}
+function drawMedia(c,prog,alpha=1,dx=0,scaleMul=1){const el=c.el,W=cv.width,H=cv.height;
+const mw=el.videoWidth||el.naturalWidth,mh=el.videoHeight||el.naturalHeight;if(!mw)return;
+ctx.save();ctx.globalAlpha=alpha;ctx.filter=filterStr(c);
+let scale=1,ox=0,oy=0,op=1;
+if(c.kf.on){const L=(a,b)=>a+(b-a)*prog;scale=L(c.kf.s1,c.kf.s2);ox=L(c.kf.x1,c.kf.x2);oy=L(c.kf.y1,c.kf.y2);op=L(c.kf.o1,c.kf.o2)}
+ctx.globalAlpha=alpha*op;
+const localT=prog*clipDur(c),remain=clipDur(c)-localT;
+if(c.animIn!=='none'&&localT<0.7){const p=localT/0.7;if(c.animIn==='fade')ctx.globalAlpha*=p;
+if(c.animIn==='zoom')scale*=0.7+0.3*p;if(c.animIn==='up')oy+=(1-p)*160}
+if(c.animOut!=='none'&&remain<0.7){const p=Math.max(remain/0.7,0);if(c.animOut==='fade')ctx.globalAlpha*=p;
+if(c.animOut==='zoom')scale*=0.7+0.3*p;if(c.animOut==='down')oy+=(1-p)*160}
+if(c.effects.includes('goyang')){ox+=(Math.random()-0.5)*10;oy+=(Math.random()-0.5)*10}
+if(c.effects.includes('glow')){ctx.shadowColor='rgba(255,255,255,.8)';ctx.shadowBlur=40}
+const draw=(mode)=>{const s=(mode==='fill'?Math.max(W/mw,H/mh):Math.min(W/mw,H/mh))*scale*scaleMul;
+const w=mw*s,h=mh*s;ctx.drawImage(el,(W-w)/2+ox+dx,(H-h)/2+oy,w,h)};
+if(bgMode==='blur'){ctx.save();ctx.filter=filterStr(c)+' blur(28px) brightness(.7)';
+const s=Math.max(W/mw,H/mh)*1.1;ctx.drawImage(el,(W-mw*s)/2,(H-mh*s)/2,mw*s,mh*s);ctx.restore();draw('fit')}
+else draw(bgMode);ctx.restore();
+if(c.effects.includes('vignette')){const g=ctx.createRadialGradient(W/2,H/2,H*0.35,W/2,H/2,H*0.75);
+g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+if(c.effects.includes('grain')){ctx.fillStyle='rgba(255,255,255,.14)';
+for(let i=0;i<260;i++)ctx.fillRect(Math.random()*W,Math.random()*H,2,2)}
+if(c.effects.includes('scan')){ctx.fillStyle='rgba(0,0,0,.16)';for(let y=0;y<H;y+=6)ctx.fillRect(0,y,W,2)}}
+function wrapText(t,maxW){const words=t.split(/\s+/),lines=[];let line='';
+for(const w of words){if(ctx.measureText(line+' '+w).width>maxW&&line){lines.push(line);line=w}else line=line?line+' '+w:w}
+if(line)lines.push(line);return lines}
+function draw(){requestAnimationFrame(draw);const W=cv.width,H=cv.height;
+ctx.fillStyle=$('bgColor').value;ctx.fillRect(0,0,W,H);
+const c=clips[curIdx];
+if(c){let local;
+if(c.type==='video'){local=(c.el.currentTime-c.in)/c.speed;
+if(playing&&c.el.currentTime>=c.out-0.03){if(curIdx<clips.length-1){curIdx++;const n=clips[curIdx];
+if(n.type==='video'){n.el.currentTime=n.in;n.el.playbackRate=n.speed;n.el.volume=n.vol;n.el.play().catch(()=>{})}
+else{imgElapsed=0;imgStart=performance.now()}}else{stopPlay();if(exporting)finishExport()}}}
+else{local=playing?(performance.now()-imgStart)/1000:imgElapsed;imgElapsed=local;
+if(playing&&local>=clipDur(c)){if(curIdx<clips.length-1){curIdx++;const n=clips[curIdx];
+if(n.type==='video'){n.el.currentTime=n.in;n.el.play().catch(()=>{})}else{imgElapsed=0;imgStart=performance.now()}}
+else{stopPlay();if(exporting)finishExport()}}}
+local=Math.min(Math.max(local,0),clipDur(c));globalT=clipStart(curIdx)+local;
+const prog=clipDur(c)?local/clipDur(c):0,remain=clipDur(c)-local;
+drawMedia(c,prog);
+const n=clips[curIdx+1];
+if(n&&c.trans!=='none'&&remain<0.5){const p=1-remain/0.5;
+if(n.type==='video'&&n.el.paused&&Math.abs(n.el.currentTime-n.in)>0.2)n.el.currentTime=n.in;
+if(c.trans==='fade')drawMedia(n,0,p);if(c.trans==='slide')drawMedia(n,0,1,(1-p)*W);
+if(c.trans==='zoom')drawMedia(n,0,p,0,0.6+0.4*p)}}
+for(const o of overlays){const w=W*o.size/100,h=w*o.el.naturalHeight/o.el.naturalWidth;
+ctx.save();ctx.globalAlpha=o.op;ctx.drawImage(o.el,W*o.x/100-w/2,H*o.y/100-h/2,w,h);ctx.restore()}
+for(const t of texts){if(t.end>0&&(globalT<t.start||globalT>t.end))continue;
+let txt=t.text,size=t.size*(W/720),alpha=1;
+const lt=globalT-(t.start||0);
+if(t.anim==='pop'&&lt<0.35)size*=0.5+lt/0.35*0.5;
+if(t.anim==='fade'&&lt<0.5)alpha=lt/0.5;
+if(t.anim==='type')txt=txt.slice(0,Math.max(1,Math.floor(lt*14)));
+ctx.save();ctx.globalAlpha=alpha;ctx.font=`800 ${size}px system-ui,sans-serif`;
+ctx.textAlign='center';ctx.textBaseline='middle';
+const lines=wrapText(txt,W*0.88),lh=size*1.18,y0=H*t.y/100-(lines.length-1)*lh/2;
+lines.forEach((ln,i)=>{const w=ctx.measureText(ln).width;
+ctx.fillStyle=t.bg;ctx.globalAlpha=alpha*0.55;
+ctx.beginPath();ctx.roundRect(W*t.x/100-w/2-12,y0+i*lh-size*0.62,w+24,size*1.24,12);ctx.fill();
+ctx.globalAlpha=alpha;ctx.fillStyle=t.color;ctx.shadowColor='rgba(0,0,0,.7)';ctx.shadowBlur=6;
+ctx.fillText(ln,W*t.x/100,y0+i*lh)});ctx.restore()}
+if($('wm').checked&&clips.length){ctx.save();ctx.font='700 26px system-ui';ctx.textAlign='right';
+ctx.fillStyle='rgba(255,255,255,.75)';ctx.shadowColor='rgba(0,0,0,.8)';ctx.shadowBlur=5;
+ctx.fillText('ER CUT',W-18,H-22);ctx.restore()}
+$('time').textContent=fmt(globalT)+' / '+fmt(total());
+if(document.activeElement!==$('seek'))$('seek').value=globalT;
+if(exporting)$('expProg').value=total()?globalT/total()*100:0;}
+// export
+let recorder=null,chunks=[],audioCtx=null,monitorGain=null,exportMime='';
+function pickMime(){for(const m of['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])
+if(window.MediaRecorder&&MediaRecorder.isTypeSupported(m))return m;return ''}
+function buildAudioStream(){audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+const dest=audioCtx.createMediaStreamDestination();
+monitorGain=monitorGain||audioCtx.createGain();monitorGain.connect(audioCtx.destination);
+const hook=(el,vol)=>{if(!el)return;if(!el._src){el._src=audioCtx.createMediaElementSource(el);
+el._gain=audioCtx.createGain();el._src.connect(el._gain);el._gain.connect(dest);el._gain.connect(monitorGain)}
+el._gain.gain.value=vol};
+clips.forEach(c=>{if(c.type==='video')hook(c.el,c.vol)});
+hook(musicEl,+$('musicVol').value);hook(voiceEl,+$('voVol').value);
+return dest.stream}
+async function exportVideo(){if(!clips.length)return alert('Tambahkan klip dulu');
+if(!window.MediaRecorder||!cv.captureStream)return alert('Browser ini belum mendukung export video. Coba Chrome terbaru.');
+exportMime=pickMime();if(!exportMime)return alert('Format export tidak didukung browser ini.');
+$('expOut').innerHTML='';$('expProg').style.display='block';$('expProg').value=0;
+$('expBtn').disabled=true;$('expCancel').style.display='inline-block';
+const vs=cv.captureStream(30);let stream=vs;
+try{const as=buildAudioStream();await audioCtx.resume();
+stream=new MediaStream([...vs.getVideoTracks(),...as.getAudioTracks()]);
+if(monitorGain)monitorGain.gain.value=0;}catch(e){}
+chunks=[];recorder=new MediaRecorder(stream,{mimeType:exportMime,videoBitsPerSecond:8000000});
+recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+recorder.onstop=showExport;exporting=true;seekTo(0);
+await new Promise(r=>setTimeout(r,350));recorder.start(250);
+if(!playing)togglePlay();}
+function finishExport(){if(recorder&&recorder.state!=='inactive')setTimeout(()=>recorder.stop(),250)}
+function cancelExport(){exporting=false;stopPlay();if(recorder&&recorder.state!=='inactive')recorder.stop();
+$('expOut').innerHTML='<p class="note">Export dibatalkan.</p>'}
+function showExport(){exporting=false;stopPlay();if(monitorGain)monitorGain.gain.value=1;
+$('expBtn').disabled=false;$('expCancel').style.display='none';$('expProg').value=100;
+if(!chunks.length)return;
+const ext=exportMime.includes('mp4')?'mp4':'webm';
+const url=URL.createObjectURL(new Blob(chunks,{type:exportMime}));
+$('expOut').innerHTML=`<p>✅ Selesai (${ext.toUpperCase()})</p><video src="${url}" controls playsinline style="width:100%;border-radius:12px"></video>
+<p><a class="btn primary" href="${url}" download="er-cut-${Date.now()}.${ext}">⬇️ Download video</a></p>`;}
+renderTimeline();renderLayers();draw();
+</script></body></html>

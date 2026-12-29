@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://rahmad-travel.github.io/er-cut/sitemap.xml
