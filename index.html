@@ -565,4 +565,190 @@ exportVideo=async function(){
 const _cancelExport=cancelExport;
 cancelExport=function(){fastCancel=true;_cancelExport()};
 renderProjects();
-</script></body></html>
+</script><style>
+/* ===== v3: alur edit sentuh ala CapCut ===== */
+.tlwrap{position:relative}
+#ruler{display:flex;gap:0;color:#8a8a92;font-size:11px;padding:4px 10px 0;overflow:hidden;white-space:nowrap}
+#playhead{position:absolute;top:22px;bottom:8px;width:2px;background:#fff;z-index:6;pointer-events:none;box-shadow:0 0 4px #000}
+#playhead:before{content:'';position:absolute;top:-4px;left:-5px;border:6px solid transparent;border-top:8px solid #fff}
+.timeline{scroll-behavior:smooth;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+.clip{flex:0 0 auto;touch-action:pan-x;user-select:none;-webkit-user-select:none}
+.clip.sel{outline:2.5px solid #fff;outline-offset:-2.5px;border-radius:6px}
+.clip.dragging{opacity:.85;z-index:8;box-shadow:0 8px 24px rgba(0,0,0,.7);outline:2.5px solid #00d5e8}
+.handle{position:absolute;top:0;bottom:0;width:18px;z-index:5;display:none;align-items:center;justify-content:center;color:#111;font-weight:900;font-size:13px;background:rgba(255,255,255,.92);touch-action:none;cursor:ew-resize}
+.clip.sel .handle{display:flex}
+.handle.l{left:0;border-radius:6px 0 0 6px}.handle.r{right:0;border-radius:0 6px 6px 0}
+.clip .dur{position:absolute;top:2px;left:20px;background:rgba(0,0,0,.55);color:#fff;font-size:9px;padding:1px 5px;border-radius:99px}
+.transBtn{flex:0 0 auto;align-self:center;width:26px;height:26px;margin:0 -13px;z-index:7;border-radius:50%;border:2px solid #0a0a0c;background:#fff;color:#111;font-size:13px;font-weight:900;cursor:pointer;display:grid;place-items:center;padding:0}
+.transBtn.on{background:#00d5e8}
+#ctxMenu{display:none;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom));z-index:40;background:rgba(18,18,22,.97);border-top:1px solid #2a2a30;overflow-x:auto;padding:8px 4px;max-width:980px;margin:auto}
+#ctxMenu.on{display:flex}
+#ctxMenu button{flex:0 0 auto;background:none;border:0;color:#fff;font-size:11.5px;padding:4px 13px;cursor:pointer}
+#ctxMenu .ic{display:block;font-size:22px;margin-bottom:3px}
+#ctxMenu button.on{color:#00d5e8}
+.sheet{display:none;position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.55)}
+.sheet.on{display:block}
+.sheet .card{position:absolute;left:0;right:0;bottom:0;background:#1b1b20;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-width:640px;margin:auto}
+.sheet h3{margin:0 0 14px;font-size:17px}
+.sheet .opts{display:flex;gap:10px;flex-wrap:wrap}
+.sheet .opt{background:#2a2a30;color:#fff;border:2px solid transparent;border-radius:14px;padding:14px 16px;font-size:15px;font-weight:700;cursor:pointer}
+.sheet .opt.on{border-color:#00d5e8;color:#00d5e8}
+.ratioBox{border:2px solid #fff;border-radius:4px;margin:0 auto 8px}
+</style>
+<div id="ctxMenu"></div>
+<div class="sheet" id="ratioSheet"><div class="card"><h3>Pilih rasio proyek</h3><div class="opts" id="ratioOpts"></div></div></div>
+<div class="sheet" id="transSheet"><div class="card"><h3>Transisi antar klip</h3><div class="opts" id="transOpts"></div></div></div>
+<div class="sheet" id="speedSheet"><div class="card"><h3>Kecepatan klip</h3><div class="opts" id="speedOpts"></div></div></div>
+<script>
+// ===== v3: alur edit sentuh ala CapCut =====
+// proyek baru pilih rasio -> ketuk klip bingkai putih -> trim geser ujung ->
+// split di playhead -> tahan geser urutan -> kecepatan/audio/teks otomatis ->
+// transisi ketuk ikon sambungan -> keyframe -> ekspor
+(function(){
+const tl=$('timeline');
+// ruler + playhead
+const ruler=document.createElement('div');ruler.id='ruler';
+tl.parentNode.insertBefore(ruler,tl);
+const ph=document.createElement('div');ph.id='playhead';tl.parentNode.appendChild(ph);
+function clipW(c){return Math.max(54,Math.min(220,clipDur(c)*26))}
+function renderRuler(){const T=total();let h='';for(let s=0;s<=Math.ceil(T);s+=2)h+=`<span style="flex:0 0 ${52}px">${fmt(s)}</span>`;
+ruler.innerHTML=h||'<span>00:00</span>';ruler.scrollLeft=tl.scrollLeft}
+function movePlayhead(){let x=10;for(let i=0;i<clips.length;i++){const w=clipW(clips[i]);
+const start=clipStart(i),d=clipDur(clips[i]);
+if(globalT<start+d){x+=w*Math.max(0,(globalT-start)/d);break}x+=w+6}
+ph.style.left=(x-tl.scrollLeft)+'px';ph.style.display=clips.length?'block':'none';
+ruler.scrollLeft=tl.scrollLeft}
+setInterval(movePlayhead,90);
+tl.addEventListener('scroll',movePlayhead,{passive:true});
+
+// timeline v3: handle trim + ikon transisi di sambungan
+const _rt=renderTimeline;
+renderTimeline=function(){
+  _rt(); // jaga expInfo/empty/seek
+  let h='';
+  clips.forEach((c,i)=>{
+    h+=`<div class="clip ${i===sel?'sel':''}" data-i="${i}" style="width:${clipW(c)}px">
+      ${c.thumb?`<img src="${c.thumb}" draggable="false">`:''}
+      <span class="dur">${fmt(clipDur(c))}</span>
+      <span class="handle l" data-h="l">‹</span><span class="handle r" data-h="r">›</span>
+      <span class="cap">${i+1} ${c.name}</span></div>`;
+    if(i<clips.length-1)h+=`<button class="transBtn ${c.trans!=='none'?'on':''}" data-trans="${i}" title="Transisi">${c.trans==='none'?'＋':'⇄'}</button>`;
+  });
+  tl.innerHTML=h+'<button class="addclip" onclick="pickMedia(\'video/*,image/*\')">＋</button>';
+  renderRuler();movePlayhead();renderCtx();
+};
+
+// menu kontekstual saat klip dipilih
+const CTX=[
+ ['✂️','Split',()=>{splitClip();toast('Klip dipotong di playhead')}],
+ ['🐇','Kecepatan',()=>openSpeed()],
+ ['✨','Animasi',()=>showPanel('klip')],
+ ['◍','Filter',()=>showPanel('filter')],
+ ['⭐','Efek',()=>showPanel('efek')],
+ ['◆','Keyframe',()=>toggleKF()],
+ ['🔊','Audio',()=>showPanel('audio')],
+ ['⧉','Duplikat',()=>dupClip()],
+ ['🗑','Hapus',()=>{delClip();toast('Klip dihapus')}],
+];
+function renderCtx(){const m=$('ctxMenu');const c=clips[sel];
+  m.classList.toggle('on',!!c);
+  if(!c)return;
+  m.innerHTML=CTX.map((x,i)=>`<button data-ctx="${i}" class="${x[1]==='Keyframe'&&c.kf.on?'on':''}"><span class="ic">${x[0]}</span>${x[1]}</button>`).join('');
+  m.querySelectorAll('[data-ctx]').forEach(b=>b.onclick=()=>CTX[+b.dataset.ctx][2]());
+}
+function toggleKF(){const c=clips[sel];if(!c)return;c.kf.on=!c.kf.on;syncClipPanel();renderCtx();
+  toast(c.kf.on?'◆ Keyframe aktif: atur skala/geser/opacity awal→akhir':'Keyframe mati');
+  if(c.kf.on)showPanel('klip')}
+
+// sheet generik
+function sheet(id,opts,cur,fn){const s=$(id);const box=s.querySelector('.opts');
+  box.innerHTML=opts.map(o=>`<button class="opt ${o[0]===cur?'on':''}" data-v="${o[0]}">${o[1]}</button>`).join('');
+  box.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{s.classList.remove('on');fn(b.dataset.v)});
+  s.classList.add('on');s.onclick=e=>{if(e.target===s)s.classList.remove('on')}}
+let transIdx=-1;
+function openTrans(i){transIdx=i;sel=i;syncClipPanel();renderTimeline();
+  sheet('transSheet',[['none','Tidak ada'],['fade','Fade / larut'],['slide','Geser'],['zoom','Zoom']],
+    clips[i].trans,v=>{clips[transIdx].trans=v;$('trans').value=v;renderTimeline();
+      toast(v==='none'?'Transisi dihapus':'Transisi: '+v)})}
+function openSpeed(){const c=clips[sel];if(!c)return;
+  sheet('speedSheet',[0.25,0.5,0.75,1,1.25,1.5,2].map(v=>[String(v),v+'x']),
+    String(c.speed),v=>{c.speed=+v;$('speed').value=v;$('speedV').textContent=v+'x';renderTimeline();toast('Kecepatan '+v+'x')})}
+
+// proyek baru: pilih rasio dulu
+const _pick=pickMedia;
+pickMedia=function(acc){
+  if(!clips.length&&acc.includes('video')){
+    sheet('ratioSheet',['9:16','16:9','1:1','4:5'].map(r=>{
+      const [a,b]=r.split(':').map(Number);const h=44,w=Math.round(h*a/b);
+      return [r,`<span class="ratioBox" style="display:block;width:${w}px;height:${h}px"></span>${r}`]}),
+      ratio,v=>{setRatio(v);toast('Rasio '+v);_pick(acc)});
+    return;
+  }
+  _pick(acc);
+};
+
+// interaksi sentuh timeline: ketuk pilih, geser ujung trim, tahan geser urutan
+let drag=null;
+tl.addEventListener('pointerdown',e=>{
+  const tb=e.target.closest('[data-trans]');
+  if(tb){e.preventDefault();openTrans(+tb.dataset.trans);return}
+  const el=e.target.closest('.clip');if(!el)return;
+  const i=+el.dataset.i,c=clips[i];if(!c)return;
+  const handle=e.target.closest('.handle');
+  drag={i,el,x0:e.clientX,y0:e.clientY,moved:false,mode:handle?'trim-'+handle.dataset.h:'tap',
+        in0:c.in,out0:c.out,w:clipW(c),timer:null};
+  if(handle){e.preventDefault();el.setPointerCapture&&el.setPointerCapture(e.pointerId);
+    if(sel!==i){sel=i;syncClipPanel();renderTimeline();drag.el=tl.querySelector(`[data-i="${i}"]`)}}
+  else{
+    drag.timer=setTimeout(()=>{if(drag&&!drag.moved){drag.mode='reorder';
+      drag.el.classList.add('dragging');navigator.vibrate&&navigator.vibrate(30);
+      toast('Tahan & geser untuk ubah urutan')}},380);
+  }
+});
+tl.addEventListener('pointermove',e=>{
+  if(!drag)return;const dx=e.clientX-drag.x0;
+  if(Math.abs(dx)>6)drag.moved=true;
+  const c=clips[drag.i];if(!c)return;
+  if(drag.mode.startsWith('trim')){
+    const sec=dx/drag.w*clipDur(c)*c.speed;
+    if(drag.mode==='trim-l')c.in=Math.min(Math.max(0,drag.in0+sec),c.out-0.15);
+    else c.out=Math.max(Math.min(c.duration,drag.out0+sec),c.in+0.15);
+    drag.el.style.width=clipW(c)+'px';
+    const dEl=drag.el.querySelector('.dur');if(dEl)dEl.textContent=fmt(clipDur(c));
+    syncClipPanel();seekTo(clipStart(drag.i));
+  }else if(drag.mode==='reorder'){
+    e.preventDefault();
+    drag.el.style.transform=`translateX(${dx}px) scale(1.05)`;
+  }else if(drag.moved&&drag.timer){clearTimeout(drag.timer);drag.timer=null}
+});
+function endDrag(e){
+  if(!drag)return;const d=drag;drag=null;
+  if(d.timer)clearTimeout(d.timer);
+  const c=clips[d.i];
+  if(d.mode.startsWith('trim')){renderTimeline();toast('Trim: '+fmt(c.in)+' → '+fmt(c.out));return}
+  if(d.mode==='reorder'){
+    d.el.classList.remove('dragging');d.el.style.transform='';
+    const dx=e.clientX-d.x0;let acc=0,target=d.i;
+    // hitung posisi target dari geseran
+    let pos=0;const centers=clips.map((x,i)=>{const w=clipW(x);const ctr=pos+w/2;pos+=w+6;return ctr});
+    const myCenter=centers[d.i]+dx;
+    target=centers.reduce((best,ctr,i)=>Math.abs(ctr-myCenter)<Math.abs(centers[best]-myCenter)?i:best,0);
+    if(target!==d.i){const[m]=clips.splice(d.i,1);clips.splice(target,0,m);sel=target;
+      toast('Klip pindah ke urutan '+(target+1))}
+    syncAll();return;
+  }
+  // ketuk: pilih klip, bingkai putih + menu kontekstual
+  if(!d.moved)selectClip(d.i);
+}
+tl.addEventListener('pointerup',endDrag);
+tl.addEventListener('pointercancel',endDrag);
+
+// teks otomatis: menu Keterangan langsung buka auto caption
+document.querySelectorAll('#bottomMenu button').forEach(b=>{
+  if(b.textContent.includes('Keterangan'))b.onclick=()=>{showPanel('teks');
+    toast('Keterangan otomatis: ketuk 🎙 Mulai auto caption')}});
+
+renderTimeline();
+})();
+</script>
+</body></html>
